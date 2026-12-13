@@ -17,6 +17,7 @@ struct Scripting
     void Initialize();
     void PostInitializeScripting();
     void PostInitializeTweakDB();
+    void BindTweakDB(sol::state& luaVm, sol::table& globals);
     void PostInitializeMods();
 
     [[nodiscard]] const VKBind* GetBind(const VKModBind& acModBind) const;

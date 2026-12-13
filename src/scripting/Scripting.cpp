@@ -500,6 +500,27 @@ void Scripting::PostInitializeTweakDB()
     auto& luaVm = lua.Get();
     auto& globals = m_sandbox.GetGlobals();
 
+    // Patch 2.51 loads TweakDB more than once per session (startup and main menu). Registering the
+    // __TweakDB usertype a second time replaces sol's usertype storage; once the Lua GC collects the old
+    // storage, every TweakDB method fails with "no matching function call". Bind it only once and keep
+    // reusing the same global object; onTweak is still triggered for every load.
+    static bool s_tweakDBBound = false;
+    if (!s_tweakDBBound)
+    {
+        s_tweakDBBound = true;
+        BindTweakDB(luaVm, globals);
+    }
+
+    // Due to how TweakDB modifications are implemented in CET, some REDengine functions may attempt to allocate
+    // new data in the buffer. But these functions don't resize the buffer, so they can get out of bounds and crash.
+    // This edge case can be fixed by resizing TweakDB flat buffer to max capacity beforehand.
+    RED4ext::TweakDB::Get()->UpsizeFlatDataBufferToMax();
+
+    TriggerOnTweak();
+}
+
+void Scripting::BindTweakDB(sol::state& luaVm, sol::table& globals)
+{
     luaVm.new_usertype<TweakDB>(
         "__TweakDB", sol::meta_function::construct, sol::no_constructor, "DebugStats", &TweakDB::DebugStats, "GetRecords", &TweakDB::GetRecords, "GetRecord",
         overload(&TweakDB::GetRecordByName, &TweakDB::GetRecord), "Query", overload(&TweakDB::QueryByName, &TweakDB::Query), "GetFlat",
@@ -512,13 +533,6 @@ void Scripting::PostInitializeTweakDB()
     globals["TweakDB"] = TweakDB(m_lua.AsRef());
 
     m_sandbox.PostInitializeTweakDB();
-
-    // Due to how TweakDB modifications are implemented in CET, some REDengine functions may attempt to allocate
-    // new data in the buffer. But these functions don't resize the buffer, so they can get out of bounds and crash.
-    // This edge case can be fixed by resizing TweakDB flat buffer to max capacity beforehand.
-    RED4ext::TweakDB::Get()->UpsizeFlatDataBufferToMax();
-
-    TriggerOnTweak();
 }
 
 void Scripting::PostInitializeMods()
